@@ -31,7 +31,7 @@ import inkex
 from lxml import etree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-INKSTITCH = os.path.join(HERE, '..', 'inkstitch', 'bin', 'inkstitch')
+INKSTITCH = os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'inkscape', 'extensions', 'inkstitch', 'bin', 'inkstitch')  # extension folders are symlinks, so HERE is not the extensions dir
 
 # Same namespace as Expanded Groups.
 inkex.NSS['trlo'] = 'http://theroadlessordinary.com/namespace'
@@ -417,6 +417,8 @@ class StitchOrder(inkex.EffectExtension):
             self.export()
         elif action == 'plan_preview':
             self.plan_preview()
+        elif action == 'pdf_preview':
+            self.pdf_preview()
         else:
             raise inkex.AbortExtension(f'Unknown action: {action}')
         if action in ('add', 'insert', 'remove', 'clear', 'reorder'):
@@ -545,6 +547,14 @@ class StitchOrder(inkex.EffectExtension):
         with open(out, 'wb') as f:
             f.write(result.stdout)
         self.msg(f'Saved {out}')
+
+    def pdf_preview(self):
+        """Ink/Stitch's PDF Export preview (opens in the browser) of the ordered copy."""
+        path = os.path.join(tempfile.gettempdir(), 'stitch_order_pdf_preview.svg')
+        self.build(only_ordered=True).write(path)
+        if not os.path.exists(INKSTITCH):
+            raise inkex.AbortExtension(f'Ink/Stitch was not found at {os.path.normpath(INKSTITCH)}')
+        spawn_detached([INKSTITCH, '--extension=print', path])
 
     def plan_preview(self):
         """Ink/Stitch's Stitch Plan Preview, run on the ordered copy. Its
