@@ -217,7 +217,7 @@ def effective_number(node, root):
     return None
 
 
-def ordered_copy(document, only_ordered=False):
+def ordered_copy(document, only_ordered=False, selected_ids=None):
     """A copy of the document rearranged into stitch order, plus how many
     objects it sews. Objects without a number are left out. With
     only_ordered, nothing else is kept either: no other layers or groups,
@@ -230,6 +230,9 @@ def ordered_copy(document, only_ordered=False):
     numbered, loose = [], []
     for i, node in enumerate(objects):
         number = effective_number(node, root)
+        # Like Ink/Stitch: with a selection, only selected objects (or contents of selected groups) are sewn.
+        if selected_ids and not any(a.get('id') in selected_ids for a in [node, *node.iterancestors()]):
+            number = None
         (loose if number is None else numbered).append((number, i, node))
     numbered.sort(key=lambda t: (t[0], t[1]))
     numbered = [node for _, _, node in numbered]
@@ -491,15 +494,15 @@ class StitchOrder(inkex.EffectExtension):
         self.msg('Stitch order (objects without a number are not sewn):\n\n'
                  + '\n'.join(lines))
 
-    def build(self, only_ordered=False):
-        doc, count = ordered_copy(self.document, only_ordered)
+    def build(self, only_ordered=False, selected_ids=None):
+        doc, count = ordered_copy(self.document, only_ordered, selected_ids)
         if count == 0:
             raise inkex.AbortExtension('Nothing is numbered in the stitch order, so nothing would be sewn.')
         return doc
 
     def preview(self):
         path = os.path.join(tempfile.gettempdir(), 'stitch_order_preview.svg')
-        self.build().write(path)
+        self.build(selected_ids={n.get('id') for n in self.svg.selection.values()}).write(path)
         if not os.path.exists(INKSTITCH):
             raise inkex.AbortExtension(f'Ink/Stitch was not found at {os.path.normpath(INKSTITCH)}')
         spawn_detached([INKSTITCH, '--extension=simulator', path])
@@ -514,7 +517,12 @@ class StitchOrder(inkex.EffectExtension):
             if not doc_path:
                 raise inkex.AbortExtension(
                     'Save the SVG first, or choose where to save the file.')
-            path = os.path.splitext(doc_path)[0] + suffix + '.' + fmt
+            if fmt == 'dst':
+                folder = os.path.join(os.path.dirname(doc_path), 'dst')
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, os.path.splitext(os.path.basename(doc_path))[0] + '.dst')
+            else:
+                path = os.path.splitext(doc_path)[0] + suffix + '.' + fmt
         elif os.path.isdir(path):
             doc_path = self.document_path() or 'embroidery.svg'
             name = os.path.splitext(os.path.basename(doc_path))[0]
@@ -560,7 +568,7 @@ class StitchOrder(inkex.EffectExtension):
         """Ink/Stitch's Stitch Plan Preview, run on the ordered copy. Its
         stitch plan layer is put into this document."""
         src = os.path.join(tempfile.gettempdir(), 'stitch_order_plan.svg')
-        self.build().write(src)
+        self.build(selected_ids={n.get('id') for n in self.svg.selection.values()}).write(src)
         # Ink/Stitch's own defaults, except where the plan goes and the render mode.
         mode = self.options.render_mode
         if mode not in RENDER_MODES:
